@@ -129,6 +129,7 @@ or missed run alerts you. See [docs/vps-setup.md](docs/vps-setup.md) for the ful
 | `docs/vps-setup.md` | Running Marquee on a Linux server |
 | `test_wrapper.py` | Tests for the cron wrapper |
 | `test_schedule.py` | Tests for the scheduling logic |
+| `test_zip_age.py` | Tests for the export ZIP age and notice |
 | `conftest.py` | Pytest setup (stubs config so scripts import cleanly) |
 | `CLAUDE.md` | Context for AI assistants working on the repo |
 
