@@ -182,5 +182,44 @@ schtasks /change /tn "WatchlistChecker" /disable
 ## Keeping the export ZIP fresh
 
 The ZIP supplies your watched history; the live RSS only covers recent entries. Re-export
-from Letterboxd every month or two and copy it over as in §3 (the newest ZIP wins).
-Reporting its age in the email is tracked in #35.
+from Letterboxd every month or two (Settings > Import & Export > Export your data) and copy
+it over; the newest ZIP wins.
+
+From a Windows laptop, `scripts/push_zip.ps1` does the copy: it takes the newest
+`letterboxd-*.zip` from Downloads, runs `scp -p` into `~/marquee/` and sets mode 600.
+
+One-time setup:
+
+1. Authorise your laptop's public key for the `marquee` user on the server, as your admin
+   login (the user has no password, so there is no other way in):
+
+   ```bash
+   sudo install -d -m 700 -o marquee -g marquee /home/marquee/.ssh
+   echo 'PASTE_YOUR_PUBLIC_KEY_LINE_HERE' | sudo tee -a /home/marquee/.ssh/authorized_keys
+   sudo chown marquee:marquee /home/marquee/.ssh/authorized_keys
+   sudo chmod 600 /home/marquee/.ssh/authorized_keys
+   ```
+
+   The key line is the contents of `~/.ssh/id_ed25519.pub` on the laptop. This key logs in
+   as the unprivileged `marquee` user: no sudo, but that user owns the project folder, so
+   the key can read `.env` and `config.yaml`. Keep the private key protected, and remove
+   its line from `authorized_keys` if the laptop is lost.
+2. On the laptop, add an alias to `~/.ssh/config` (keeps the address out of the repo):
+
+   ```
+   Host marquee-vps
+     HostName YOUR_VPS
+     User marquee
+   ```
+3. Set the environment variable once: `setx MARQUEE_VPS marquee-vps` (open a new terminal).
+4. Connect once by hand, `ssh marquee-vps`, and accept the server's host key. The script
+   runs with `BatchMode`, which can't answer that prompt.
+
+Then, after each new export:
+
+```powershell
+.\scripts\push_zip.ps1            # add -DryRun to see which file it would send
+```
+
+If PowerShell refuses with "running scripts is disabled", allow local scripts once with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.

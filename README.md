@@ -122,7 +122,9 @@ or missed run alerts you. See [docs/vps-setup.md](docs/vps-setup.md) for the ful
 | `.env.example` | Template for your secrets (`.env`, gitignored) |
 | `run_watchlist_checker.sh` | Cron wrapper: logging + healthcheck pings (Linux) |
 | `docs/vps-setup.md` | Running Marquee on a Linux server |
+| `scripts/push_zip.ps1` | Windows helper: copy the newest export ZIP to the server |
 | `test_wrapper.py` | Tests for the cron wrapper |
+| `test_push_zip.py` | Tests for the ZIP push script (dry run, needs PowerShell) |
 | `test_schedule.py` | Tests for the scheduling logic |
 | `conftest.py` | Pytest setup (stubs config so scripts import cleanly) |
 | `CLAUDE.md` | Context for AI assistants working on the repo |

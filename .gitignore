@@ -23,6 +23,10 @@
 !docs/
 !docs/vps-setup.md
 
+# Helper scripts
+!scripts/
+!scripts/push_zip.ps1
+
 # Allow .claude config (but not local overrides)
 !.claude/
 !.claude/settings.json
