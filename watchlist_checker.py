@@ -28,7 +28,7 @@ import unicodedata
 import urllib.request
 import zipfile
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -128,10 +128,51 @@ for _t in _cfg["theatres"]:
     THEATRE_HOMEPAGES[_t["name"]] = _t["homepage"]
 
 STALE_ZIP_DAYS         = 14   # warn when falling back to an export ZIP older than this
+STALE_ZIP_NOTICE_DAYS  = 35   # banner notice (never an error) when the export ZIP is older than this
 LETTERBOXD_ACTIVITY_RSS = f"https://letterboxd.com/{_cfg['letterboxd']['username']}/rss/"
 
 
 # ── LETTERBOXD EXPORT ─────────────────────────────────────────────────────────
+
+# Letterboxd names exports letterboxd-<user>-YYYY-MM-DD-HH-MM-utc.zip.
+_EXPORT_NAME_DATE = re.compile(r"-(\d{4})-(\d{2})-(\d{2})-\d{2}-\d{2}-utc\.zip$", re.IGNORECASE)
+
+
+def find_export_zip():
+    """Path of the export ZIP in the project folder (the most recently modified), or None."""
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    zips = glob.glob(os.path.join(script_dir, "*.zip"))
+    return max(zips, key=os.path.getmtime) if zips else None
+
+
+def export_zip_age(path, now=None):
+    """(age_days, exported_on) for an export ZIP.
+
+    The export date comes from the file name, because the file's modified time is when it
+    was copied to this machine, which would make an old export look new. Falls back to the
+    modified time if the name doesn't carry a date.
+    """
+    now = now or datetime.now(timezone.utc)
+    m = _EXPORT_NAME_DATE.search(os.path.basename(path))
+    if m:
+        try:
+            exported = date(int(m[1]), int(m[2]), int(m[3]))
+            return max((now.date() - exported).days, 0), exported
+        except ValueError:
+            pass  # impossible date in the name: use the file time instead
+    mtime = os.path.getmtime(path)
+    exported = datetime.fromtimestamp(mtime, timezone.utc).date()
+    return max(int((now.timestamp() - mtime) // 86400), 0), exported
+
+
+def export_zip_status():
+    """{"found": False} or {"found": True, "age_days": int, "exported": date}."""
+    path = find_export_zip()
+    if not path:
+        return {"found": False}
+    age_days, exported = export_zip_age(path)
+    return {"found": True, "age_days": age_days, "exported": exported}
+
 
 def load_letterboxd_export():
     """Find the most recent Letterboxd export ZIP in the project folder.
@@ -141,12 +182,9 @@ def load_letterboxd_export():
       watchlist_entries:  list of (title, year, lb_url) from watchlist.csv
     Returns (set(), []) if no ZIP is found or readable.
     """
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    zips = glob.glob(os.path.join(script_dir, "*.zip"))
-    if not zips:
+    zip_path = find_export_zip()
+    if not zip_path:
         return set(), []
-
-    zip_path = max(zips, key=os.path.getmtime)
     print(f"  Export ZIP: {os.path.basename(zip_path)}")
 
     watched_norms = set()
@@ -270,9 +308,7 @@ def load_watchlist():
             "reason": f"the live watchlist scrape failed ({live_reason}) and no export ZIP was found",
         }
 
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    newest = max(glob.glob(os.path.join(script_dir, "*.zip")), key=os.path.getmtime)
-    age_days = int((time.time() - os.path.getmtime(newest)) // 86400)
+    age_days, _ = export_zip_age(find_export_zip())
     print(f"  {len(zip_entries)} films from ZIP (fallback)")
     if age_days >= STALE_ZIP_DAYS:
         print(f"  Warning: export ZIP is {age_days} days old — watchlist may be out of date")
@@ -912,12 +948,14 @@ def _minify_html(html):
     return re.sub(r">\s+<", "><", html).strip()
 
 
-def collect_health(theatre_status, watchlist_info, watched_note=""):
+def collect_health(theatre_status, watchlist_info, watched_note="", zip_status=None):
     """Summarise a run's problems for the email banner and the exit status.
 
-    Returns {"errors": [...], "notices": [...], "unchecked": {theatre: reason}}.
-    Errors mean the digest can't be fully trusted (and make the run exit
-    non-zero); notices are worth knowing but don't.
+    Returns {"errors": [...], "notices": [...], "unchecked": {theatre: reason},
+    "zip_line": str}. Errors mean the digest can't be fully trusted (and make the run
+    exit non-zero); notices are worth knowing but don't. zip_status (from
+    export_zip_status) adds the footer's ZIP-age line and, once the export is older
+    than STALE_ZIP_NOTICE_DAYS or missing, a notice. It is never an error.
     """
     errors, notices = [], []
     unchecked = {}
@@ -932,7 +970,23 @@ def collect_health(theatre_status, watchlist_info, watched_note=""):
         (errors if age >= STALE_ZIP_DAYS else notices).append(msg)
     if watched_note:
         notices.append(watched_note)
-    return {"errors": errors, "notices": notices, "unchecked": unchecked}
+    zip_line = ""
+    if zip_status is not None:
+        if zip_status["found"]:
+            age, exported = zip_status["age_days"], f"{zip_status['exported']:%Y-%m-%d}"
+            zip_line = f"Export ZIP: {age} day(s) old (exported {exported})"
+            # A ZIP-sourced watchlist already reports its age above; don't say it twice.
+            if age >= STALE_ZIP_NOTICE_DAYS and watchlist_info["source"] != "zip":
+                notices.append(
+                    f"The Letterboxd export ZIP is {age} days old (exported {exported}), so older "
+                    "watches logged since then may be missing from the \"already watched\" tags. "
+                    "Re-export from Letterboxd (Settings > Import & Export) and copy the ZIP to the server.")
+        else:
+            zip_line = "Export ZIP: none found"
+            notices.append(
+                "No Letterboxd export ZIP was found, so the \"already watched\" tags only reflect "
+                "recent activity. Export your data from Letterboxd and copy the ZIP to the server.")
+    return {"errors": errors, "notices": notices, "unchecked": unchecked, "zip_line": zip_line}
 
 
 def _health_banner(health):
@@ -966,6 +1020,9 @@ def _wrap_email(subhead_label, body_html, theatre_urls, health=None):
     theatres_line = f"Theatres checked: {theatre_list}<br>" if theatre_list else ""
     if unchecked:
         theatres_line += f"<b>Not checked (see warning above):</b> {escape(', '.join(unchecked))}<br>"
+    zip_line = (health or {}).get("zip_line", "")
+    if zip_line:
+        theatres_line += f"{escape(zip_line)}<br>"
     html = f"""
     <html><head>
     <meta name="color-scheme" content="light">
@@ -1254,7 +1311,9 @@ def main():
 
     # Build and send email
     span = f"next {LOOKAHEAD_DAYS} days" if LOOKAHEAD_DAYS != 1 else "next day"
-    health = collect_health(theatre_status, watchlist_info, watched_note)
+    health = collect_health(theatre_status, watchlist_info, watched_note, export_zip_status())
+    if health["zip_line"]:
+        print(f"  {health['zip_line']}")
     flag = "⚠ " if (health["errors"] or health["notices"]) else ""
     subject = (
         f"{flag}🎬 Marquee: {total_matches} watchlist film(s) playing the {span} — {LOCATION}"

@@ -142,7 +142,7 @@ def _failing_live(reason):
 def test_zip_fallback_reports_source_age_and_live_failure(monkeypatch, tmp_path):
     zip_path = tmp_path / "letterboxd-x.zip"
     zip_path.write_bytes(b"")
-    os.utime(zip_path, (time.time() - 20 * 86400,) * 2)
+    os.utime(zip_path, (time.time() - 20 * 86400 - 60,) * 2)  # a minute past the day boundary
     monkeypatch.setattr(wc, "fetch_watchlist_page", _failing_live("HTTP 403 on page 1"))
     monkeypatch.setattr(wc, "load_letterboxd_export", lambda: (set(), [("Heat", "1995", "u")]))
     monkeypatch.setattr(wc.glob, "glob", lambda pattern: [str(zip_path)])
@@ -184,9 +184,14 @@ LIVE = {"source": "live", "count": 1, "zip_age_days": None, "reason": ""}
 OK = {"state": "ok", "reason": ""}
 
 
-def _run_main(monkeypatch, statuses, watchlist_info=LIVE, watched_note="", send_result=True):
+FRESH_ZIP = {"found": True, "age_days": 3, "exported": date(2026, 11, 25)}
+
+
+def _run_main(monkeypatch, statuses, watchlist_info=LIVE, watched_note="", send_result=True,
+              zip_status=FRESH_ZIP):
     """Run main() against two fake theatres; returns (exit_status, [(subject, html), ...])."""
     sent = []
+    monkeypatch.setattr(wc, "export_zip_status", lambda: zip_status)  # not whatever ZIP is on disk
     film = {"title": "Dune", "year": "2021", "runtime": "", "url": "x",
             "showtimes": [{"date": date.today().isoformat(), "time": "7:30pm"}]}
     other = {**film, "title": "Heat", "year": "1995"}  # not on the watchlist → "everything playing" email
@@ -262,6 +267,32 @@ def test_watched_titles_note_is_a_notice(monkeypatch):
 def test_email_send_failure_exits_nonzero(monkeypatch):
     status, _ = _run_main(monkeypatch, _statuses(), send_result=False)
     assert status == 1
+
+
+def test_zip_age_is_in_the_footer_of_both_emails(monkeypatch):
+    status, sent = _run_main(monkeypatch, _statuses())
+    assert status == 0 and len(sent) == 2
+    for subject, html in sent:
+        assert "Export ZIP: 3 day(s) old (exported 2026-11-25)" in html
+        assert not subject.startswith("⚠")          # a fresh ZIP is not a problem
+
+
+def test_old_zip_adds_a_notice_but_never_fails_the_run(monkeypatch):
+    old = {"found": True, "age_days": 60, "exported": date(2026, 9, 29)}
+    status, sent = _run_main(monkeypatch, _statuses(), zip_status=old)
+    assert status == 0
+    for subject, html in sent:
+        assert subject.startswith("⚠") and "Heads up" in html and "This run had problems" not in html
+        assert "export ZIP is 60 days old (exported 2026-09-29)" in html
+        assert "Export ZIP: 60 day(s) old" in html
+
+
+def test_missing_zip_adds_a_notice_and_exits_zero(monkeypatch):
+    status, sent = _run_main(monkeypatch, _statuses(), zip_status={"found": False})
+    assert status == 0
+    subject, html = sent[0]
+    assert subject.startswith("⚠") and "No Letterboxd export ZIP was found" in html
+    assert "Export ZIP: none found" in html
 
 
 def test_health_arguments_are_optional():

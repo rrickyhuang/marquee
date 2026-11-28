@@ -98,6 +98,11 @@ or missed run alerts you. See [docs/vps-setup.md](docs/vps-setup.md) for the ful
   more than 14 days old.
 - **Watched history** (`recommendations.py`): loads full history from the export ZIP,
   then layers the live activity RSS on top to catch recent watches not yet exported.
+- **Export ZIP age** (`watchlist_checker.py`): the digest footer shows how old the ZIP
+  is, read from the date in its file name (the file's modified time is only when it was
+  copied). Past 35 days (`STALE_ZIP_NOTICE_DAYS`), or with no ZIP at all, the digest adds
+  a notice and a ⚠ in the subject asking you to re-export. This never changes the exit
+  status; only a stale ZIP used as the watchlist fallback does (14+ days, above).
 - **Matching:** theatre listings are fuzzy-matched against Letterboxd titles, since
   CinemaClock titles can differ slightly. Thresholds are configurable in `config.yaml`
   under `matching:`.

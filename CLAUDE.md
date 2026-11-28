@@ -35,6 +35,7 @@ homepage URL (for email links). Find CinemaClock URLs at https://www.cinemaclock
 - Watched (`recommendations.py` only): always loads full history from export ZIP, then layers the live master RSS on top to catch recent watches not yet exported
 - Watchlist exclusion (`recommendations.py`): live scrape, ZIP as fallback
 - Export ZIP: drop any `letterboxd-*.zip` into the project folder; scripts auto-select the most recently modified one. Gitignored.
+- Export ZIP age (`watchlist_checker.py`): shown in the digest footer, parsed from the date in the file name (mtime only as a fallback, since it's the copy time). A notice, never an error or non-zero exit, appears past `STALE_ZIP_NOTICE_DAYS` (35) or when no ZIP exists. A stale ZIP used as the watchlist fallback is still an error at 14 days.
 
 ## Email & Scheduling
 - Watchlist digest: `watchlist_checker.py` — runs every `watchlist.schedule_interval_days`
