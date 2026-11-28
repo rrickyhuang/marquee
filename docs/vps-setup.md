@@ -200,8 +200,10 @@ One-time setup:
    sudo chmod 600 /home/marquee/.ssh/authorized_keys
    ```
 
-   The key line is the contents of `~/.ssh/id_ed25519.pub` on the laptop. This key can only
-   log in as the unprivileged `marquee` user.
+   The key line is the contents of `~/.ssh/id_ed25519.pub` on the laptop. This key logs in
+   as the unprivileged `marquee` user: no sudo, but that user owns the project folder, so
+   the key can read `.env` and `config.yaml`. Keep the private key protected, and remove
+   its line from `authorized_keys` if the laptop is lost.
 2. On the laptop, add an alias to `~/.ssh/config` (keeps the address out of the repo):
 
    ```
@@ -210,9 +212,14 @@ One-time setup:
      User marquee
    ```
 3. Set the environment variable once: `setx MARQUEE_VPS marquee-vps` (open a new terminal).
+4. Connect once by hand, `ssh marquee-vps`, and accept the server's host key. The script
+   runs with `BatchMode`, which can't answer that prompt.
 
 Then, after each new export:
 
 ```powershell
 .\scripts\push_zip.ps1            # add -DryRun to see which file it would send
 ```
+
+If PowerShell refuses with "running scripts is disabled", allow local scripts once with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.

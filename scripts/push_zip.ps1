@@ -48,7 +48,7 @@ if (-not $zip) {
     Fail "No letterboxd-*.zip found in $SourceDir. Export one from Letterboxd first (Settings > Import & Export)." 2
 }
 
-$ageDays = [int]((Get-Date) - $zip.LastWriteTime).TotalDays
+$ageDays = [int][math]::Floor(((Get-Date) - $zip.LastWriteTime).TotalDays)  # floor, not [int] rounding
 Write-Host ("Sending {0} ({1:N0} KB, modified {2:yyyy-MM-dd}, {3} day(s) ago)" -f `
     $zip.Name, ($zip.Length / 1KB), $zip.LastWriteTime, $ageDays)
 
@@ -62,10 +62,11 @@ $sshOpts = @("-o", "BatchMode=yes", "-o", "ConnectTimeout=15")
 
 & scp -p @sshOpts $zip.FullName "${Target}:marquee/"
 if ($LASTEXITCODE -ne 0) {
-    Fail "scp failed (exit $LASTEXITCODE). Check that the key is authorised for the target user and that ~/marquee/ exists." 1
+    Fail "scp failed (exit $LASTEXITCODE). Check that the key is authorised for the target user, that ~/marquee/ exists, and (first run only) that the server's host key is already accepted: run 'ssh $Target' once by hand." 1
 }
 
-& ssh @sshOpts $Target "chmod 600 ~/marquee/$($zip.Name) && ls -l ~/marquee/$($zip.Name)"
+$remote = "~/marquee/'" + $zip.Name.Replace("'", "'\''") + "'"  # quoted for the remote shell
+& ssh @sshOpts $Target "chmod 600 $remote && ls -l $remote"
 if ($LASTEXITCODE -ne 0) {
     Fail "The file was copied but chmod/verify failed (exit $LASTEXITCODE)." 1
 }
